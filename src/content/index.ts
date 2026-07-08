@@ -215,32 +215,74 @@ async function buildLiveState(login: string): Promise<GetStateResponse> {
   return { ok: true, state }
 }
 
+const delay = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
+
+/** pred が真になるまで stepMs 間隔でポーリング。timeoutMs 到達で最後の評価値を返す。 */
+async function waitUntil(pred: () => boolean, timeoutMs: number, stepMs: number): Promise<boolean> {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    if (pred()) return true
+    await delay(stepMs)
+  }
+  return pred()
+}
+
+/**
+ * 先端追従中のliveを過去(DVR)モードへ移行させる。
+ * 先端追従中は currentTime がセッション相対で絶対秒シークができないため、
+ * Twitchの巻き戻しショートカット(←)を合成イベントで送り、DVRタイムラインに入れる。
+ * duration が有限化すれば移行成功。合成イベントが効かない環境では false。
+ */
+async function enterDvrMode(video: HTMLVideoElement): Promise<boolean> {
+  const send = (type: 'keydown' | 'keyup') =>
+    document.dispatchEvent(
+      new KeyboardEvent(type, {
+        key: 'ArrowLeft',
+        code: 'ArrowLeft',
+        keyCode: 37,
+        which: 37,
+        bubbles: true,
+      })
+    )
+  try {
+    video.focus?.()
+  } catch {
+    /* focus不可でもキー送出は試す */
+  }
+  send('keydown')
+  send('keyup')
+  return waitUntil(() => Number.isFinite(getVideoEl()?.duration ?? Infinity), 2500, 100)
+}
+
 function seekTo(offsetSec: number): Promise<SeekResponse> {
-  return new Promise((resolve) => {
-    const video = getVideoEl()
-    if (!video) {
-      resolve({ ok: false, error: 'プレイヤーが見つかりません' })
-      return
+  const video = getVideoEl()
+  if (!video) return Promise.resolve({ ok: false, error: 'プレイヤーが見つかりません' })
+
+  // liveのチャンネルURLは ?t= リロードで時刻指定できないため、リロードfallbackはしない
+  const isLive = getVideoId() == null
+  const target = Math.max(0, offsetSec)
+
+  return (async (): Promise<SeekResponse> => {
+    // 先端追従中は絶対秒を直接代入すると未来へ飛んで無限ロードになる。
+    // まず過去モードへ移行し、duration実値化(=移行成功)を確認してから絶対秒でシークする。
+    if (isLive && !Number.isFinite(video.duration)) {
+      const entered = await enterDvrMode(video)
+      if (!entered) return { ok: false, liveNeedsManualSeek: true }
     }
-    // liveのチャンネルURLは ?t= リロードで時刻指定できないため、リロードfallbackはしない
-    const isLive = getVideoId() == null
-    const target = Math.max(0, offsetSec)
+
+    const v = getVideoEl()
+    if (!v) return { ok: false, error: 'プレイヤーが見つかりません' }
     try {
-      video.currentTime = target
+      v.currentTime = target
     } catch (e) {
-      resolve({ ok: false, needsReload: !isLive, error: String(e) })
-      return
+      return { ok: false, needsReload: !isLive, error: String(e) }
     }
     // Twitchプレイヤーが独自制御でシークを巻き戻す場合があるため反映を検証
-    window.setTimeout(() => {
-      const cur = getVideoEl()?.currentTime ?? -1
-      if (Math.abs(cur - target) <= SEEK_TOLERANCE_SEC) {
-        resolve({ ok: true })
-      } else {
-        resolve({ ok: false, needsReload: !isLive })
-      }
-    }, SEEK_VERIFY_DELAY_MS)
-  })
+    await delay(SEEK_VERIFY_DELAY_MS)
+    const cur = getVideoEl()?.currentTime ?? -1
+    if (Math.abs(cur - target) <= SEEK_TOLERANCE_SEC) return { ok: true }
+    return { ok: false, needsReload: !isLive }
+  })()
 }
 
 chrome.runtime.onMessage.addListener(

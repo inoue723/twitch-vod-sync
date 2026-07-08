@@ -50,6 +50,8 @@ export interface SeekResponse {
   ok: boolean
   /** 直接シークが検証に失敗し、popup側でのリロードが必要 */
   needsReload?: boolean
+  /** 先端追従中のliveで自動の過去(DVR)モード移行に失敗し、手動シークが必要 */
+  liveNeedsManualSeek?: boolean
   error?: string
 }
 

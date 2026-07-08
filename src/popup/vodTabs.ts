@@ -126,12 +126,15 @@ export async function applySeek(
   url: string,
   targetOffsetSec: number,
   isLive = false
-): Promise<'direct' | 'reload' | 'failed'> {
+): Promise<'direct' | 'reload' | 'failed' | 'live-manual'> {
   const res = await sendMessage<SeekResponse>(tabId, {
     type: 'SEEK',
     targetOffsetSec,
   })
   if (res && res.ok) return 'direct'
+
+  // 先端追従中のliveで自動の過去モード移行に失敗 → 手動シークを促す
+  if (res && res.liveNeedsManualSeek) return 'live-manual'
 
   // liveはリロードfallback不可(チャンネルURLは時刻指定できない)
   if (isLive) return 'failed'

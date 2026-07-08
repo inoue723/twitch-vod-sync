@@ -16,6 +16,7 @@ import {
 type SyncOutcome =
   | { kind: 'synced'; method: 'direct' | 'reload' }
   | { kind: 'out-of-range' }
+  | { kind: 'live-following' }
   | { kind: 'failed' }
 
 export function App() {
@@ -89,11 +90,15 @@ export function App() {
           next[t.tabId] = { kind: 'out-of-range' }
           return
         }
+        // 先端追従中のliveは content側で自動的に過去(DVR)モードへ移行してからシークする。
+        // 移行できなかった場合は 'live-manual' が返り、手動シークを促す。
         const method = await applySeek(t.tabId, row.url, t.targetOffsetSec, row.state.isLive)
         next[t.tabId] =
           method === 'failed'
             ? { kind: 'failed' }
-            : { kind: 'synced', method }
+            : method === 'live-manual'
+              ? { kind: 'live-following' }
+              : { kind: 'synced', method }
       })
     )
     setOutcomes(next)
@@ -203,6 +208,9 @@ function VodItem({
 function OutcomeBadge({ outcome }: { outcome: SyncOutcome }) {
   if (outcome.kind === 'out-of-range') {
     return <div className="badge badge--error">この時刻は配信枠外です</div>
+  }
+  if (outcome.kind === 'live-following') {
+    return <div className="badge badge--error">自動シークできませんでした。手動で少し過去へシークして再実行してください</div>
   }
   if (outcome.kind === 'failed') {
     return <div className="badge badge--error">同期に失敗しました</div>
