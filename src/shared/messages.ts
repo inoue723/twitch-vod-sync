@@ -2,18 +2,28 @@
  * popup ↔ content script 間で共有する型と、同期計算の純粋ロジック。
  */
 
-/** content scriptが報告する1つのVODタブの状態 */
+/** content scriptが報告する1つのVOD/liveタブの状態 */
 export interface VodState {
   tabId: number
   videoId: string
   title: string
   channel: string
-  /** 録画開始の実時刻(UTC ms)。取得失敗時は null */
+  /**
+   * オフセット0の実時刻を表す基準時刻(UTC ms)。
+   * createdAtMs + currentTimeSec*1000 が現在フレームの実時刻になる。
+   * - VOD: 録画開始の実時刻(createdAt)。取得失敗時は null。
+   * - live: 配信開始の実時刻(stream.createdAt)。取得失敗時のみ壁時計で合成
+   *   (= now - ライブ先端*1000)。
+   */
   createdAtMs: number | null
-  /** VOD先頭からの現在の再生オフセット(秒) */
+  /** 先頭(オフセット0)からの現在の再生位置(秒) */
   currentTimeSec: number
-  /** VODの総尺(秒) */
+  /** 再生可能範囲の総尺(秒)。live では seekable の先端(DVRウィンドウ長) */
   durationSec: number
+  /** live配信ページか(twitch.tv/{login}) */
+  isLive: boolean
+  /** live のとき、ライブ先端付近を視聴中か(= リアルタイム視聴中) */
+  atLive: boolean
 }
 
 // ---- メッセージ型 --------------------------------------------------------
@@ -26,6 +36,8 @@ export interface GetStateResponse {
   ok: boolean
   /** ok=false のとき理由 */
   error?: string
+  /** VODでもlive配信でもないTwitchページ(一覧から除外すべき) */
+  notApplicable?: boolean
   state?: VodState
 }
 

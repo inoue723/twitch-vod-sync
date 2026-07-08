@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   computeTargets,
-  formatClock,
   liveClockLabel,
   type VodState,
 } from '../shared/messages'
@@ -58,7 +57,16 @@ export function App() {
     [rows]
   )
 
-  const canSync = sourceTabId != null && validStates.length >= 2 && !syncing
+  const sourceState = useMemo(
+    () => validStates.find((r) => r.tabId === sourceTabId)?.state ?? null,
+    [validStates, sourceTabId]
+  )
+  // 基準がlive配信で、かつライブ先端を視聴中(リアルタイム視聴)のときは同期不可。
+  // 過去にシークしていれば、その時刻を基準に他タブを合わせられる。
+  const sourceLiveAtEdge = sourceState?.isLive === true && sourceState.atLive
+
+  const canSync =
+    sourceTabId != null && validStates.length >= 2 && !syncing && !sourceLiveAtEdge
 
   const onSync = useCallback(async () => {
     if (sourceTabId == null) return
@@ -81,7 +89,7 @@ export function App() {
           next[t.tabId] = { kind: 'out-of-range' }
           return
         }
-        const method = await applySeek(t.tabId, row.url, t.targetOffsetSec)
+        const method = await applySeek(t.tabId, row.url, t.targetOffsetSec, row.state.isLive)
         next[t.tabId] =
           method === 'failed'
             ? { kind: 'failed' }
@@ -125,6 +133,11 @@ export function App() {
         {validStates.length >= 2 && sourceTabId == null && (
           <p className="hint">基準にするVODを選択してください。</p>
         )}
+        {sourceLiveAtEdge && (
+          <p className="hint">
+            live配信をリアルタイム視聴中は同期できません。過去にシークすると、その時刻を基準に同期できます。
+          </p>
+        )}
         <button className="btn-primary" onClick={onSync} disabled={!canSync}>
           {syncing ? '同期中…' : '時刻を同期'}
         </button>
@@ -165,11 +178,16 @@ function VodItem({
           onChange={onSelect}
         />
         <div className="vod-item__body">
-          <div className="vod-item__title">{state.channel || '(配信者不明)'}</div>
+          <div className="vod-item__title">
+            {state.isLive && <span className="live-tag">LIVE</span>}
+            {state.channel || '(配信者不明)'}
+          </div>
           <div className="vod-item__sub" title={state.title}>{state.title}</div>
           <div className="vod-item__meta">
-            <span>位置 {formatClock(state.currentTimeSec)}</span>
-            {clock ? (
+            {state.isLive && state.atLive ? (
+              // ライブ先端追従中は currentTime がセッション相対で実時刻が不定。表示しない。
+              <span className="warn">リアルタイム視聴中(基準にするには過去へシーク)</span>
+            ) : clock ? (
               <span>実時刻 {clock}</span>
             ) : (
               <span className="warn">配信開始時刻の取得に失敗(同期不可)</span>

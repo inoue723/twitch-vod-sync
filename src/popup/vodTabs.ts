@@ -8,7 +8,9 @@ import {
   type VodState,
 } from '../shared/messages'
 
-const VOD_URL_MATCH = 'https://www.twitch.tv/videos/*'
+// VOD(videos/*)に加え live配信(twitch.tv/{login})も対象にするため全体を列挙し、
+// content scriptの応答(notApplicable)で非対象ページを除外する。
+const TWITCH_URL_MATCH = 'https://www.twitch.tv/*'
 
 /** 現在の状態取得や同期結果を表す行データ */
 export interface VodRow {
@@ -32,16 +34,22 @@ async function sendMessage<T>(tabId: number, message: unknown): Promise<T | null
   }
 }
 
-/** 開いている全Twitch VODタブの状態を収集する */
+/** 開いている全Twitch VOD/live配信タブの状態を収集する */
 export async function collectVodRows(): Promise<VodRow[]> {
-  const tabs = await chrome.tabs.query({ url: [VOD_URL_MATCH] })
+  const tabs = await chrome.tabs.query({ url: [TWITCH_URL_MATCH] })
   const rows = await Promise.all(
     tabs.map(async (tab): Promise<VodRow | null> => {
       if (tab.id == null) return null
       const res = await sendMessage<GetStateResponse>(tab.id, { type: 'GET_STATE' })
       if (!res) {
-        return { tabId: tab.id, url: tab.url ?? '', state: null, error: '応答なし(ページ再読み込みが必要かもしれません)' }
+        // 応答なし: VOD/liveか判別できないため、TwitchトップやディレクトリなどSPA上の
+        // 非対象ページを一覧に出さないよう、URLがVOD/チャンネル形でなければ除外する。
+        return looksLikeTargetUrl(tab.url)
+          ? { tabId: tab.id, url: tab.url ?? '', state: null, error: '応答なし(ページ再読み込みが必要かもしれません)' }
+          : null
       }
+      // VOD/live配信ではないTwitchページは一覧から除外
+      if (res.notApplicable) return null
       if (!res.ok || !res.state) {
         return { tabId: tab.id, url: tab.url ?? '', state: null, error: res.error ?? '状態取得に失敗' }
       }
@@ -76,6 +84,27 @@ export function saveSourceTabId(tabId: number | null): void {
   void chrome.storage.session.set({ [SOURCE_TAB_KEY]: tabId }).catch(() => {})
 }
 
+// content scriptが未注入(応答なし)のタブについて、URL形状だけでVOD/チャンネルらしさを判定する。
+// live判定はcontent側のGraphQLに委ねるため、ここではチャンネルらしい単一セグメントも許容する。
+const RESERVED_TWITCH_PATHS = new Set([
+  'directory', 'settings', 'subscriptions', 'wallet', 'friends', 'following',
+  'downloads', 'store', 'turbo', 'prime', 'jobs', 'p', 'u', 'popout',
+  'search', 'drops', 'bits', 'clips', 'moderator', 'dashboard',
+])
+
+function looksLikeTargetUrl(url: string | undefined): boolean {
+  if (!url) return false
+  try {
+    const u = new URL(url)
+    if (u.hostname !== 'www.twitch.tv') return false
+    if (/^\/videos\/\d+/.test(u.pathname)) return true
+    const parts = u.pathname.split('/').filter(Boolean)
+    return parts.length === 1 && !RESERVED_TWITCH_PATHS.has(parts[0].toLowerCase())
+  } catch {
+    return false
+  }
+}
+
 /** URLから ?t などの既存クエリ/ハッシュを除いたベースURLを返す */
 function baseVodUrl(url: string): string {
   try {
@@ -89,18 +118,23 @@ function baseVodUrl(url: string): string {
 /**
  * 指定タブを目標オフセットへシークする。
  * 直接シークが検証失敗(needsReload)なら ?t= 付きURLへタブをリロードする。
+ * ただし live配信は ?t= リロードで時刻指定できないため直接シークのみ試みる。
  * @returns 実際に使った手段
  */
 export async function applySeek(
   tabId: number,
   url: string,
-  targetOffsetSec: number
+  targetOffsetSec: number,
+  isLive = false
 ): Promise<'direct' | 'reload' | 'failed'> {
   const res = await sendMessage<SeekResponse>(tabId, {
     type: 'SEEK',
     targetOffsetSec,
   })
   if (res && res.ok) return 'direct'
+
+  // liveはリロードfallback不可(チャンネルURLは時刻指定できない)
+  if (isLive) return 'failed'
 
   if (!res || res.needsReload) {
     // popup主導でリロード(content応答が途切れる問題を回避)

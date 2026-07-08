@@ -9,6 +9,8 @@ function vod(partial: Partial<VodState> & { tabId: number }): VodState {
     createdAtMs: 0,
     currentTimeSec: 0,
     durationSec: 3600,
+    isLive: false,
+    atLive: false,
     ...partial,
   }
 }

@@ -111,6 +111,18 @@ body {
   font-weight: 600;
 }
 
+.live-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #e91916;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+
 .vod-item__sub {
   font-size: 12px;
   color: var(--sub);
