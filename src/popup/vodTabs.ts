@@ -53,6 +53,29 @@ export async function collectVodRows(): Promise<VodRow[]> {
   return rows.filter((r): r is VodRow => r !== null)
 }
 
+// ---- 選択状態(基準VOD)の永続化 ----------------------------------------
+// popupは開閉のたびに再マウントされ、選択中の基準VODが失われる。
+// tabIdはブラウザセッション内でのみ意味を持つため session ストレージに保持する
+// (ブラウザ再起動で自然に破棄され、消えたタブのidが残っても復元時に弾かれる)。
+
+const SOURCE_TAB_KEY = 'sourceTabId'
+
+/** 前回選択した基準VODのtabIdを読む。未保存/失敗時は null */
+export async function loadSourceTabId(): Promise<number | null> {
+  try {
+    const obj = await chrome.storage.session.get(SOURCE_TAB_KEY)
+    const v = obj[SOURCE_TAB_KEY]
+    return typeof v === 'number' ? v : null
+  } catch {
+    return null
+  }
+}
+
+/** 基準VODのtabIdを保存する(null で選択解除) */
+export function saveSourceTabId(tabId: number | null): void {
+  void chrome.storage.session.set({ [SOURCE_TAB_KEY]: tabId }).catch(() => {})
+}
+
 /** URLから ?t などの既存クエリ/ハッシュを除いたベースURLを返す */
 function baseVodUrl(url: string): string {
   try {

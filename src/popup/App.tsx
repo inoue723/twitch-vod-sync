@@ -5,7 +5,13 @@ import {
   liveClockLabel,
   type VodState,
 } from '../shared/messages'
-import { applySeek, collectVodRows, type VodRow } from './vodTabs'
+import {
+  applySeek,
+  collectVodRows,
+  loadSourceTabId,
+  saveSourceTabId,
+  type VodRow,
+} from './vodTabs'
 
 /** 同期実行後の各VODの結果 */
 type SyncOutcome =
@@ -23,13 +29,23 @@ export function App() {
   const refresh = useCallback(async () => {
     setLoading(true)
     setOutcomes({})
-    const next = await collectVodRows()
+    const [next, stored] = await Promise.all([collectVodRows(), loadSourceTabId()])
     setRows(next)
     setLoading(false)
-    // 選択中のタブが消えていたら選択解除
-    setSourceTabId((prev) =>
-      prev != null && next.some((r) => r.tabId === prev && r.state) ? prev : null
-    )
+    // 現在の選択(なければ前回保存した選択)を、まだ有効なタブなら復元する。
+    // 該当タブが消えていれば選択解除。
+    setSourceTabId((prev) => {
+      const candidate = prev ?? stored
+      return candidate != null && next.some((r) => r.tabId === candidate && r.state)
+        ? candidate
+        : null
+    })
+  }, [])
+
+  /** 基準VODを選択し、選択状態を永続化する */
+  const selectSource = useCallback((tabId: number) => {
+    setSourceTabId(tabId)
+    saveSourceTabId(tabId)
   }, [])
 
   useEffect(() => {
@@ -98,7 +114,7 @@ export function App() {
               key={row.tabId}
               row={row}
               selected={sourceTabId === row.tabId}
-              onSelect={() => row.state && setSourceTabId(row.tabId)}
+              onSelect={() => row.state && selectSource(row.tabId)}
               outcome={outcomes[row.tabId]}
             />
           ))}

@@ -9,7 +9,7 @@ export default defineManifest({
     default_popup: 'src/popup/index.html',
     default_title: 'Twitch VOD Sync',
   },
-  permissions: ['tabs'],
+  permissions: ['tabs', 'storage'],
   host_permissions: ['https://www.twitch.tv/*', 'https://gql.twitch.tv/*'],
   content_scripts: [
     {
