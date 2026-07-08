@@ -13,7 +13,12 @@ export default defineManifest({
   host_permissions: ['https://www.twitch.tv/*', 'https://gql.twitch.tv/*'],
   content_scripts: [
     {
-      matches: ['https://www.twitch.tv/videos/*'],
+      // TwitchはSPA。別ページからVODへhistory遷移した場合、videos/*限定だと
+      // ドキュメントが再ロードされず注入されない(=タブ再読み込みが必要になる)。
+      // 全ページに注入して最初のロードで常駐させ、SPA遷移をまたいで生存させる。
+      // content scriptは受動的(メッセージ受信時にlocationを都度読む)なので、
+      // 非VODページに居ても副作用はない。
+      matches: ['https://www.twitch.tv/*'],
       js: ['src/content/index.ts'],
       run_at: 'document_idle',
     },
